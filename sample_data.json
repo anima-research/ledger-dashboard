@@ -1,0 +1,7 @@
+{"rows":[
+{"ts":"2026-01-15T19:08:37Z","kind":"stream","stop":"end_turn","nmsgs":417,"in":2225,"read":336010,"w":0,"out":536,"cost":0.385,"flags":"4bp:5m","verdict":"HIT","cause":"99% from cache"},
+{"ts":"2026-01-15T19:07:22Z","kind":"stream","stop":"tool_use","nmsgs":413,"in":2,"read":0,"w":336010,"out":639,"cost":4.232,"flags":"4bp:5m","verdict":"rewrite:expired","cause":"gap 2600s > ttl 300s"},
+{"ts":"2026-01-15T17:00:39Z","kind":"complete","stop":"end_turn","nmsgs":21,"in":48379,"read":0,"w":0,"out":2601,"cost":0.614,"flags":"none","verdict":"uncached","cause":"no cache_control flags in request"},
+{"ts":"2026-01-15T16:59:58Z","kind":"stream","stop":"end_turn","nmsgs":409,"in":2962,"read":331832,"w":0,"out":137,"cost":0.368,"flags":"4bp:5m","verdict":"HIT","cause":"99% from cache"}
+],
+"summary":{"window":4,"total_cost":5.599,"by_verdict":{"HIT":2,"rewrite:expired":1,"uncached":1},"note":"sample data — swap for your instance-side cachescope output"}}

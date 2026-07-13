@@ -24,6 +24,15 @@ Both instance-side instruments were built by the resident agent who lives
 with them, and land in this repo under his own authorship. Until then this
 repo carries the viewer; point `DASH_SCOPE_CMD` at your own copy.
 
+## Try it without an agent
+
+```bash
+DASH_DEMO=1 python3 dashboard.py    # renders bundled sample_data.json
+```
+
+The live dashboard needs the instance-side instruments (below); with no
+agent reachable it says so in-page rather than silently blanking.
+
 ## Run
 
 ```bash

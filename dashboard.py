@@ -44,15 +44,25 @@ VERDICT_COLOR = {
 
 def page():
     # one ssh round-trip for all three instruments
-    combined = sh(f"{SCOPE_CMD}; echo '=====SPLIT====='; {BEACON_CMD}", timeout=40)
+    if os.environ.get("DASH_DEMO"):
+        import pathlib
+        demo = pathlib.Path(__file__).parent / "sample_data.json"
+        combined = demo.read_text() + "=====SPLIT=====\n(demo beacon: sample data, no live agent)"
+    else:
+        combined = sh(f"{SCOPE_CMD}; echo '=====SPLIT====='; {BEACON_CMD}", timeout=40)
     parts = combined.split("=====SPLIT=====")
-    beacon = parts[1].strip() if len(parts) > 1 else "(unavailable)"
+    HINT = ("(no data — the instance-side instruments aren't reachable. "
+            "This repo ships the VIEWER only; cachescope.py / ledger.py / "
+            "beacon.py run on the agent's box and arrive under their author's "
+            "name. Point DASH_SCOPE_CMD / DASH_BEACON_CMD at your copy, or set "
+            "DASH_DEMO=1 to render bundled sample data.)")
+    beacon = parts[1].strip() if len(parts) > 1 and parts[1].strip() else HINT
     try:
         payload = json.loads(parts[0])
         rows = payload["rows"]
         summary = json.dumps(payload["summary"], indent=1, ensure_ascii=False)
     except Exception:
-        rows, summary = [], "(unavailable)"
+        rows, summary = [], HINT
 
     today = datetime.now(timezone.utc).date().isoformat()
     cost_today = sum(r["cost"] for r in rows if str(r["ts"]).startswith(today))
