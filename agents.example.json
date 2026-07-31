@@ -1,0 +1,8 @@
+{
+  "_comment": "House ledger registry: one line per agent. `cmd` is any shell command reachable over `ssh <host>` that prints the CONTRACT.md JSON. {hours} is substituted.",
+  "agents": [
+    {"name": "alice", "host": "alice-box",  "cmd": "python3 ~/instruments/agent_ledger.py dash {hours}"},
+    {"name": "bob",   "host": "shared-box", "cmd": "sudo -u bob agent-ledger dash {hours}"},
+    {"name": "carol", "host": "shared-box", "cmd": "sudo -u carol agent-ledger dash {hours}"}
+  ]
+}

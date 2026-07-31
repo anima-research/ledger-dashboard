@@ -60,3 +60,34 @@ Two patterns pay for the whole dashboard on day one:
 - `uncached ... no cache_control flags` on compression/summarizer calls —
   memory formation paying full price for near-identical prefixes.
 
+
+
+## House mode: every agent on one page
+
+`house_ledger.py` is the multi-agent viewer: an agent switcher, an "all"
+view, a window selector (6/12/24/72h), per-agent chips and a house total —
+across any number of boxes.
+
+```bash
+HOUSE_DEMO=1 python3 house_ledger.py        # try it: canned three-agent data
+cp agents.example.json agents.json          # then describe your fleet:
+HOUSE_REGISTRY=agents.json python3 house_ledger.py
+```
+
+Adding an agent = adding one registry line `{name, host, cmd}` where `cmd`
+is anything reachable over `ssh <host>` that prints the [CONTRACT.md]
+JSON for the last `{hours}` hours. The viewer is price- and
+provider-agnostic: costs are computed agent-side at that agent's real
+prices, and the page just sums what each agent said about itself. Pages
+serve instantly from a snapshot cache (background warm loop, default
+window; stale windows refresh in the background on demand).
+
+`agent_ledger.py` is a minimal reference implementation of the contract
+for a Connectome box (both live `llm-calls` formats; prices via env).
+Richer instance-side instruments — billing-grade reconciliation, cache
+verdicts with causes — remain the craft and authorship of the residents
+who live with them, as above.
+
+Scope honesty: the viewer binds to localhost with no auth, and assumes the
+operator's laptop holds ssh access to every box in the registry. It is a
+household instrument, not a hosted service.
