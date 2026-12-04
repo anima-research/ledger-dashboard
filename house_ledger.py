@@ -35,8 +35,10 @@ def _fetch_one(a, hours):
 
 def fetch(hours):
     if DEMO:
-        return json.load(open(os.path.join(os.path.dirname(__file__) or ".", "sample_house.json")))
-    agents = json.load(open(REG))["agents"]
+        with open(os.path.join(os.path.dirname(__file__) or ".", "sample_house.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    with open(REG, encoding="utf-8") as fh:
+        agents = json.load(fh)["agents"]
     with ThreadPoolExecutor(max_workers=6) as ex:
         return list(ex.map(lambda a: _fetch_one(a, hours), agents))
 
