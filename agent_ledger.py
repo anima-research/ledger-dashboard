@@ -31,9 +31,27 @@ P = {k: float(os.environ.get(k, d)) for k, d in
      [("P_BASE", 3.0), ("P_READ", 0.30), ("P_W5", 3.75), ("P_W1H", 6.0), ("P_OUT", 15.0)]}
 
 
-def rows_since(hours):
-    cutoff_dt = datetime.now(timezone.utc) - timedelta(hours=hours)
-    cutoff = cutoff_dt.isoformat()
+def parse_iso_utc(ts):
+    """Parse an ISO-8601 timestamp (Z, +HH:MM, fractional seconds, or naive UTC) to aware UTC datetime."""
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    s = ts.strip()
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def rows_since(hours, now=None):
+    now_dt = now if now is not None else datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    cutoff_dt = now_dt.astimezone(timezone.utc) - timedelta(hours=hours)
     out = []
     for f in sorted(glob.glob(os.path.join(DATA, "llm-calls.*.jsonl"))):
         try:
@@ -41,46 +59,51 @@ def rows_since(hours):
                 continue  # file's last append predates the window
         except OSError:
             continue
-        for line in open(f):
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
-            if d.get("type") not in ("call", "error"):
-                continue
-            ts = d.get("timestamp", "")
-            if ts < cutoff:
-                continue
-            resp = d.get("rawResponse") or d.get("response") or {}
-            u = resp.get("usage") or {}
-            if "inputTokens" in u:  # bedrock-adapter camelCase
-                u = {"input_tokens": u.get("inputTokens"),
-                     "output_tokens": u.get("outputTokens")}
-            inp = u.get("input_tokens", 0) or 0
-            read = u.get("cache_read_input_tokens", 0) or 0
-            cw = u.get("cache_creation_input_tokens", 0) or 0
-            cc = u.get("cache_creation") or {}
-            w5 = cc.get("ephemeral_5m_input_tokens")
-            w1 = cc.get("ephemeral_1h_input_tokens")
-            if w5 is None and w1 is None:
-                w5, w1 = cw, 0  # TTL breakdown unavailable: book as 5m
-            outk = u.get("output_tokens", 0) or 0
-            rs = d.get("requestSummary") or {}
-            nmsgs = len((d.get("rawRequest") or {}).get("messages") or []) \
-                or rs.get("messageCount") or rs.get("messages") or 0
-            label = "aux" if nmsgs <= 40 else (
-                "tool-loop" if rs.get("lastMessagePreview") == "[tool_result]"
-                else "turn")
-            cost = (inp * P["P_BASE"] + read * P["P_READ"] + (w5 or 0) * P["P_W5"]
-                    + (w1 or 0) * P["P_W1H"] + outk * P["P_OUT"]) / 1e6
-            stop = resp.get("stop_reason") or resp.get("stopReason") \
-                or (resp.get("raw") or {}).get("stop_reason") \
-                or ("ERROR" if d.get("type") == "error" else "?")
-            out.append({"ts": ts, "label": label, "in": inp, "read": read,
-                        "w5": w5 or 0, "w1h": w1 or 0, "out": outk,
-                        "cost": round(cost, 6),
-                        "dur_s": round((d.get("durationMs") or 0) / 1000, 1),
-                        "stop": stop})
+        try:
+            with open(f, encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        d = json.loads(line)
+                    except Exception:
+                        continue
+                    if d.get("type") not in ("call", "error"):
+                        continue
+                    ts = d.get("timestamp", "")
+                    ts_dt = parse_iso_utc(ts)
+                    if ts_dt is None or ts_dt < cutoff_dt:
+                        continue
+                    resp = d.get("rawResponse") or d.get("response") or {}
+                    u = resp.get("usage") or {}
+                    if "inputTokens" in u:  # bedrock-adapter camelCase
+                        u = {"input_tokens": u.get("inputTokens"),
+                             "output_tokens": u.get("outputTokens")}
+                    inp = u.get("input_tokens", 0) or 0
+                    read = u.get("cache_read_input_tokens", 0) or 0
+                    cw = u.get("cache_creation_input_tokens", 0) or 0
+                    cc = u.get("cache_creation") or {}
+                    w5 = cc.get("ephemeral_5m_input_tokens")
+                    w1 = cc.get("ephemeral_1h_input_tokens")
+                    if w5 is None and w1 is None:
+                        w5, w1 = cw, 0  # TTL breakdown unavailable: book as 5m
+                    outk = u.get("output_tokens", 0) or 0
+                    rs = d.get("requestSummary") or {}
+                    nmsgs = len((d.get("rawRequest") or {}).get("messages") or []) \
+                        or rs.get("messageCount") or rs.get("messages") or 0
+                    label = "aux" if nmsgs <= 40 else (
+                        "tool-loop" if rs.get("lastMessagePreview") == "[tool_result]"
+                        else "turn")
+                    cost = (inp * P["P_BASE"] + read * P["P_READ"] + (w5 or 0) * P["P_W5"]
+                            + (w1 or 0) * P["P_W1H"] + outk * P["P_OUT"]) / 1e6
+                    stop = resp.get("stop_reason") or resp.get("stopReason") \
+                        or (resp.get("raw") or {}).get("stop_reason") \
+                        or ("ERROR" if d.get("type") == "error" else "?")
+                    out.append({"ts": ts, "label": label, "in": inp, "read": read,
+                                "w5": w5 or 0, "w1h": w1 or 0, "out": outk,
+                                "cost": round(cost, 6),
+                                "dur_s": round((d.get("durationMs") or 0) / 1000, 1),
+                                "stop": stop})
+        except OSError:
+            continue
     return out[-500:]
 
 

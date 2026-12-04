@@ -130,17 +130,87 @@ pre{{background:#1a1a1a;padding:12px;border-radius:6px;font-size:12.5px;overflow
 </body></html>"""
 
 
-_CACHE = {"body": b"<html><body style='background:#111;color:#888;font-family:sans-serif'>warming up, reload in a few seconds...</body></html>"}
+import threading
+import time
+
+_CACHE_LOCK = threading.Lock()
+_CACHE = {
+    "body": b"<html><body style='background:#111;color:#888;font-family:sans-serif'>warming up, reload in a few seconds...</body></html>",
+    "last_success_ts": None,
+    "last_error": None,
+    "last_error_ts": None,
+    "consecutive_errors": 0,
+}
+
+
+def refresh_once(page_fn=None, now_fn=None):
+    """Run a single cache refresh, recording success timestamp or error metadata."""
+    render = page_fn if page_fn is not None else page
+    clock = now_fn if now_fn is not None else time.time
+    try:
+        body = render().encode()
+        now = clock()
+        with _CACHE_LOCK:
+            _CACHE["body"] = body
+            _CACHE["last_success_ts"] = now
+            _CACHE["last_error"] = None
+            _CACHE["last_error_ts"] = None
+            _CACHE["consecutive_errors"] = 0
+        return True
+    except Exception as e:
+        now = clock()
+        with _CACHE_LOCK:
+            _CACHE["last_error"] = f"{type(e).__name__}: {e}"
+            _CACHE["last_error_ts"] = now
+            _CACHE["consecutive_errors"] += 1
+        return False
+
+
+def cache_status(now=None):
+    """Return structured freshness/error metadata for the cached dashboard page."""
+    ts_now = time.time() if now is None else now
+    with _CACHE_LOCK:
+        last_ok = _CACHE["last_success_ts"]
+        last_err = _CACHE["last_error"]
+        last_err_ts = _CACHE["last_error_ts"]
+        errs = _CACHE["consecutive_errors"]
+    return {
+        "ok": last_err is None and last_ok is not None,
+        "stale": last_err is not None or last_ok is None,
+        "last_success_ts": last_ok,
+        "age_s": None if last_ok is None else round(max(0.0, ts_now - last_ok), 3),
+        "last_error": last_err,
+        "last_error_ts": last_err_ts,
+        "consecutive_errors": errs,
+    }
 
 
 def _refresher():
-    import time
     while True:
-        try:
-            _CACHE["body"] = page().encode()
-        except Exception:
-            pass
+        refresh_once()
         time.sleep(60)
+
+
+def _render_cached_html():
+    with _CACHE_LOCK:
+        body = _CACHE["body"]
+        last_err = _CACHE["last_error"]
+        last_ok = _CACHE["last_success_ts"]
+    if last_err:
+        since = (
+            datetime.fromtimestamp(last_ok, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            if last_ok is not None else "never"
+        )
+        banner = (
+            f"<div id='stale-banner' style='background:#3a1c1c;color:#ffb4a2;padding:8px 12px;"
+            f"border:1px solid #8c2d19;border-radius:6px;margin-bottom:16px;font-size:12.5px'>"
+            f"stale data (last refresh: {html.escape(since)}) — refresh error: {html.escape(last_err)}</div>"
+        ).encode()
+        if b"<body>" in body:
+            body = body.replace(b"<body>", b"<body>" + banner, 1)
+        else:
+            body = banner + body
+    return body
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -148,16 +218,29 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        body = _CACHE["body"]
+        if self.path in ("/status", "/status.json"):
+            payload = json.dumps(cache_status()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        st = cache_status()
+        body = _render_cached_html()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("X-Ledger-Stale", "1" if st["stale"] else "0")
+        if st["last_success_ts"] is not None:
+            self.send_header("X-Ledger-Last-Success-Ts", str(st["last_success_ts"]))
+        if st["last_error"]:
+            self.send_header("X-Ledger-Last-Error", st["last_error"].replace("\n", " ")[:200])
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
 
 if __name__ == "__main__":
-    import threading
     threading.Thread(target=_refresher, daemon=True).start()
     print(f"ledger dashboard on http://localhost:{PORT} (agent: {SSH_HOST})")
     http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
